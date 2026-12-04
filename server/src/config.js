@@ -19,3 +19,10 @@ export function threatOptionsFromEnv(env = process.env) {
     maxPerDay: Number(env.VIRUSTOTAL_MAX_PER_DAY) || 500, // VirusTotal public API: 500/day
   }
 }
+
+export function geminiOptionsFromEnv(env = process.env) {
+  return {
+    apiKey: env.GEMINI_API_KEY ?? '',
+    model: env.GEMINI_MODEL || 'gemini-3.8-flash',
+  }
+}

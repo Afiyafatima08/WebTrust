@@ -1,9 +1,11 @@
-import { Check, CircleDashed, Info } from 'lucide-react'
+import { Check, CircleDashed, Info, LoaderCircle, Sparkles } from 'lucide-react'
+import { useState } from 'react'
 import IndicatorCard, { severityStyle } from './IndicatorCard.jsx'
 import DomainIntelligence from './DomainIntelligence.jsx'
 import TlsCertificate from './TlsCertificate.jsx'
 import ThreatIntelligence from './ThreatIntelligence.jsx'
 import { notPerformedLabel, performedLabel, summarizeCoverage } from '../utils/coverage.js'
+import { explainAnalysis } from '../services/analysisApi.js'
 
 const toneClass = { good: 'text-mint', info: 'text-aqua', warn: 'text-amberx' }
 const formatValue = (v) => (typeof v === 'boolean' ? (v ? 'Yes' : 'No') : String(v))
@@ -11,9 +13,27 @@ const formatValue = (v) => (typeof v === 'boolean' ? (v ? 'Yes' : 'No') : String
 // Renders the backend response as-is. Nothing here is computed or invented:
 // no score, no verdict, only what the API returned.
 export default function AnalysisResults({ data, onReset }) {
+  const [explanation, setExplanation] = useState(null)
+  const [explanationError, setExplanationError] = useState('')
+  const [explaining, setExplaining] = useState(false)
   const { summary, indicators, observations, coverage } = data
   const notice = summarizeCoverage(coverage)
   const counts = ['high', 'medium', 'low', 'info'].filter((s) => summary.bySeverity?.[s] > 0)
+
+  async function requestExplanation() {
+    setExplaining(true)
+    setExplanationError('')
+    try { setExplanation(await explainAnalysis(data)) }
+    catch (error) { setExplanationError(error.message || 'The explanation could not be created. Try again later.') }
+    finally { setExplaining(false) }
+  }
+
+  const explanationGroups = [
+    { key: 'confirmedFacts', title: 'Confirmed facts', text: 'Information directly reported by completed checks.' },
+    { key: 'suspiciousIndicators', title: 'Suspicious indicators', text: 'Warning patterns that deserve attention; they are not proof of malicious activity.' },
+    { key: 'unknowns', title: 'Unknown or not checked', text: 'Information the analysis could not confirm or checks that were not performed.' },
+    { key: 'recommendations', title: 'Recommendations', text: 'Practical next steps based on the available findings.' },
+  ]
 
   return (
     <div className="space-y-8">
@@ -29,6 +49,30 @@ export default function AnalysisResults({ data, onReset }) {
           </p>
         </div>
       </div>
+
+      <section aria-labelledby="ai-explanation-heading" className="rounded-2xl border border-aqua/20 bg-plum-900/50 p-5">
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h2 id="ai-explanation-heading" className="flex items-center gap-2 text-xl font-semibold"><Sparkles size={19} className="text-aqua" aria-hidden="true" /> Beginner-friendly explanation</h2>
+            <p className="mt-1 text-sm text-mist/70">When requested, selected analysis details, including the domain and findings, are sent to Google Gemini. Don’t request an explanation for a private link. AI may make mistakes; use the original results as the source of truth.</p>
+          </div>
+          <button type="button" onClick={requestExplanation} disabled={explaining} className="btn-primary inline-flex shrink-0 items-center justify-center gap-2 disabled:cursor-wait disabled:opacity-60">
+            {explaining ? <><LoaderCircle size={17} className="animate-spin" aria-hidden="true" /> Explaining…</> : <><Sparkles size={17} aria-hidden="true" /> {explanation ? 'Explain again' : 'Explain these results'}</>}
+          </button>
+        </div>
+        {explanationError && <p role="alert" className="mt-4 rounded-lg border border-amberx/30 bg-amberx/5 p-3 text-sm text-amberx">{explanationError}</p>}
+        {explanation && (
+          <div className="mt-5 grid gap-4 sm:grid-cols-2">
+            {explanationGroups.map(({ key, title, text }) => (
+              <section key={key} aria-labelledby={`ai-${key}`} className="rounded-xl border border-white/10 bg-white/[0.03] p-4">
+                <h3 id={`ai-${key}`} className="font-semibold text-white">{title}</h3>
+                <p className="mt-1 text-xs leading-relaxed text-mist/60">{text}</p>
+                {explanation[key]?.length ? <ul className="mt-3 list-disc space-y-2 pl-5 text-sm leading-relaxed text-mist/85">{explanation[key].map((item, index) => <li key={`${key}-${index}`}>{item}</li>)}</ul> : <p className="mt-3 text-sm text-mist/60">No items to report.</p>}
+              </section>
+            ))}
+          </div>
+        )}
+      </section>
 
       <section aria-labelledby="summary-heading">
         <h2 id="summary-heading" className="text-xl font-semibold">Summary</h2>
